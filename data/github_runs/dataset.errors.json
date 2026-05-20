@@ -1,0 +1,26 @@
+[
+  {
+    "language": "JavaScript",
+    "rank": "99",
+    "repo": "iflytek/astronclaw-tutorial",
+    "error": "fatal: could not read Username for 'https://github.com': Device not configured"
+  },
+  {
+    "language": "Java",
+    "rank": "4",
+    "repo": "iflytek/skillhub",
+    "error": "fatal: could not read Username for 'https://github.com': Device not configured"
+  },
+  {
+    "language": "Java",
+    "rank": "6",
+    "repo": "iflytek/astron-agent",
+    "error": "fatal: could not read Username for 'https://github.com': Device not configured"
+  },
+  {
+    "language": "Java",
+    "rank": "8",
+    "repo": "iflytek/astron-rpa",
+    "error": "fatal: could not read Username for 'https://github.com': Device not configured"
+  }
+]

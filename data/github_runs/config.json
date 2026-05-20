@@ -1,0 +1,24 @@
+{
+  "mode": {
+    "setup": true,
+    "organize": false
+  },
+  "runtime_backend": "host",
+  "host_root": "data/github_runs/runs",
+  "workspace_root": "data/github_runs/workspace",
+  "dataset": "data/github_runs/dataset.jsonl",
+  "print_to_console": true,
+  "first_N_repos": -1,
+  "overwrite": false,
+  "max_workers": 1,
+  "max_trials": 1,
+  "max_steps_setup": 7,
+  "max_steps_verify": 5,
+  "cmd_timeout": 20,
+  "max_output_bytes": 2000000,
+  "model_config": {
+    "model": "openai/Kimi-K2-0905-jcloud",
+    "api_base": "http://ai-api.jdcloud.com/v1",
+    "temperature": 0
+  }
+}

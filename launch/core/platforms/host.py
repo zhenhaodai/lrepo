@@ -25,6 +25,9 @@ FORBIDDEN_PATTERNS = [
     r"\bapt(-get)?\s+(install|remove|upgrade|dist-upgrade)\b",
     r"\byum\s+(install|remove|update)\b",
     r"\bdnf\s+(install|remove|update)\b",
+    r"\bnpm\s+(install|ci)\b(?![^\n;&]*--ignore-scripts)",
+    r"\bpnpm\s+install\b(?![^\n;&]*--ignore-scripts)",
+    r"\byarn\s+install\b(?![^\n;&]*--ignore-scripts)",
     r"\bkill\s+-9\s+-1\b",
 ]
 
@@ -136,6 +139,7 @@ class HostRuntime:
             ctx.run_root / "bin",
             ctx.cache / "uv",
             ctx.cache / "npm",
+            ctx.cache / "npm-global",
             ctx.cache / "pnpm",
             ctx.cache / "yarn",
             ctx.cache / "m2",
@@ -181,7 +185,18 @@ class HostRuntime:
         extra_env: dict[str, str] | None = None,
     ) -> CommandResult:
         if not allow_unsafe:
-            self._check_command_safety(command)
+            try:
+                self._check_command_safety(command)
+            except UnsafeCommandError as exc:
+                result = CommandResult(
+                    command=command,
+                    exit_code=126,
+                    output=f"[host-runtime safety policy] {exc}\n",
+                    cwd=str(Path(cwd or self.ctx.workspace)),
+                    timed_out=False,
+                )
+                self._append_command_log(result)
+                return result
 
         cwd_path = Path(cwd or self.ctx.workspace)
         timeout = timeout_sec or self.command_timeout_sec
@@ -193,6 +208,7 @@ class HostRuntime:
         env["PATH"] = (
             f"{self.ctx.run_root / 'bin'}:"
             f"{self.ctx.cache / 'node' / 'bin'}:"
+            f"{self.ctx.cache / 'npm-global' / 'bin'}:"
             f"{jdk_home / 'bin'}:"
             f"{self.ctx.cache / 'nodeenv' / 'bin'}:"
             f"{self.ctx.cache / 'maven' / 'bin'}:"

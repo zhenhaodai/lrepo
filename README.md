@@ -94,7 +94,7 @@ Example:
 }
 ```
 
-For HostRuntime setup-only runs, the LLM is not used. `model_config` is still kept because the shared config schema expects it.
+For HostRuntime setup runs, the original RepoLaunch LLM agent is still used. The agent explores setup commands, runs them in HostRuntime, verifies the test environment, and retries when verification reports an issue. HostRuntime only replaces the Docker/container execution layer.
 
 ## Run
 
@@ -181,31 +181,33 @@ This is weak process isolation, not a strong security sandbox.
 
 ## Language Behavior
 
-Python:
+Python backend hints:
 
 - Detects `pyproject.toml`, `uv.lock`, `requirements.txt`, `setup.py`, `tox.ini`, `pytest.ini`, or `tests/`.
-- Uses `uv`.
+- Recommends `uv`.
 - Uses JD PyPI mirror through `UV_DEFAULT_INDEX`.
-- Creates `.venv` inside the repository workspace.
-- Installs dependency groups named `test`, `tests`, or `dev` when present.
-- Runs `uv run pytest -q` first when tests are detected.
+- Recommends `.venv` inside the repository workspace.
+- Recommends dependency groups named `test`, `tests`, or `dev` when present.
+- Recommends pytest commands when tests are detected.
 
-JavaScript and TypeScript:
+JavaScript and TypeScript backend hints:
 
 - Detects `package.json`.
-- Bootstraps Node into the instance cache if needed.
-- Uses npm/pnpm/yarn depending on the lockfile.
+- Recommends bootstrapping Node into the instance cache if needed.
+- Recommends npm/pnpm/yarn depending on the lockfile.
 - Uses per-instance npm/yarn/pnpm cache.
-- Defaults to `--ignore-scripts` during install to avoid uncontrolled postinstall or native rebuild scripts.
-- Runs `npm test`, plus build/typecheck commands when available.
+- Recommends `--ignore-scripts` during install to avoid uncontrolled postinstall or native rebuild scripts.
+- Recommends `npm test`, plus build/typecheck commands when available.
 
-Java:
+Java backend hints:
 
 - Detects `pom.xml`, `build.gradle`, `build.gradle.kts`, `gradlew`, or Gradle settings files.
-- Bootstraps JDK/Maven into the instance cache if needed.
+- Recommends bootstrapping JDK/Maven into the instance cache if needed.
 - Uses per-instance Maven local repository at `$RUN_ROOT/cache/m2`.
 - Uses per-instance Gradle home at `$RUN_ROOT/cache/gradle`.
-- Runs Maven or Gradle test commands with no Docker image.
+- Recommends Maven or Gradle test commands with no Docker image.
+
+These backend commands are hints for the LLM agent. The agent still inspects the repository, runs commands, observes failures, adjusts setup, and then verifies the environment.
 
 ## What HostRuntime Does Not Promise
 

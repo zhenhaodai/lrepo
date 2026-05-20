@@ -33,14 +33,20 @@ def start_host_session(state: AgentState) -> dict[str, Any]:
 
     setup_commands = backend.setup_commands(runtime.ctx.workspace)
     test_commands = backend.test_commands(runtime.ctx.workspace)
+    setup_notes = []
+    if hasattr(backend, "setup_notes"):
+        setup_notes = backend.setup_notes(runtime.ctx.workspace)
 
     return {
         "session": runtime,
+        "pypiserver": None,
+        "base_image": "host-runtime-no-image",
         "runtime_backend": "host",
         "language_backend": backend.name,
         "host_context": runtime.ctx.as_json_dict(),
         "recommended_setup_commands": setup_commands,
         "recommended_test_commands": test_commands,
+        "host_setup_notes": setup_notes,
         "preparation_commands": runtime.preparation_commands,
     }
 

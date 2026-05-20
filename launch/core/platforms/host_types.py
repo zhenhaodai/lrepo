@@ -64,8 +64,10 @@ class RunContext:
             "UV_DEFAULT_INDEX": "https://mirrors.jd.com/pypi/simple",
             "PIP_INDEX_URL": "https://mirrors.jd.com/pypi/simple",
             "npm_config_cache": str(self.cache / "npm"),
+            "npm_config_prefix": str(self.cache / "npm-global"),
             "PNPM_HOME": str(self.cache / "pnpm"),
             "YARN_CACHE_FOLDER": str(self.cache / "yarn"),
+            "COREPACK_ENABLE_DOWNLOAD_PROMPT": "0",
             "GRADLE_USER_HOME": str(self.cache / "gradle"),
             "MAVEN_OPTS": f"-Dmaven.repo.local={self.cache / 'm2'}",
         }

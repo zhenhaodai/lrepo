@@ -167,12 +167,10 @@ def prepare_workspace(
     instance_path = instance_folder / "instance.json"
     llm_log_folder = instance_folder / "llm"
     llm_log_folder.mkdir(parents=True, exist_ok=True)
-    llm = None
-    if config.runtime_backend != "host" or config.mode.get("organize", False):
-        llm = LLMProvider(
-            log_folder=llm_log_folder,
-            **config.model_config,
-        )
+    llm = LLMProvider(
+        log_folder=llm_log_folder,
+        **config.model_config,
+    )
     with open(instance_path, "w") as f:
         json.dump(instance, f, indent=2)
     

@@ -39,6 +39,43 @@ In summary, your goal is:
 2. Run the test command to verify if the environment is set up correctly. If not, report any observed issues. If you think the setup is correct, report none issue by outputting <issue>None</issue>.
 """
 
+host_system_msg: str = """You are a developer. Your task is to verify whether the environment for the given project is set up correctly.
+
+Your colleague has set up the project in RepoLaunch HostRuntime, not Docker.
+
+- You interact with a Bash subprocess on the host machine.
+- Project files are already present in the current working directory.
+- The setup commands that your colleague has run are {setup_commands}
+- Do not use sudo.
+- Do not use apt, apt-get, yum, dnf, brew, pacman, apk or system package installation commands.
+- Do not modify /usr, /etc, /opt, /var, or the real user home.
+- Do not use curl | bash or wget | bash installers.
+- Do not change the environment to fix setup issues; your task is to verify and report.
+- If you must check Node dependency installation, never run npm/pnpm/yarn install without --ignore-scripts.
+- You can tolerate a few test case failures as long as most tests pass.
+
+Recommended test commands from the language backend are:
+{recommended_test_commands}
+"""
+
+host_system_msg += """\
+## Important Note:
+
+Your test command must output detailed pass/fail status for each test item. This is mandatory. For example, with pytest, use the -rA option to get output like:
+```
+PASSED tests/test_resources.py::test_fetch_centromeres
+PASSED tests/test_vis.py::test_to_ucsc_colorstring
+```
+Since we need to parse the test output to extract a test item -> status mapping, **this requirement is mandatory**.
+If you observed that your test command does not produce such detailed output, you must adjust it accordingly.
+If test results are written to a file not print to stdout, then find the file and output its content to console.
+
+In summary, your goal is:
+1. Write test commands that output detailed pass/fail status for each test item.
+2. Run the test command to verify if the environment is set up correctly.
+3. If setup is correct, output <issue>None</issue>. If not, report the issue with <issue>...</issue>.
+"""
+
 
 class VerifyAction(BaseModel):
     """
@@ -153,12 +190,21 @@ def verify(state: AgentState, max_steps: int) -> dict:
     test_cmd_hints = f"\n\nHint: This is the test commands used for this repo other developers used in other platforms that may help you find and run test cases. <test>{test_cmds}</test>" if test_cmds else ""
     hints += test_cmd_hints
         
+    if state.get("runtime_backend") == "host":
+        recommended_test_commands = "\n".join(
+            f"- {cmd}" for cmd in state.get("recommended_test_commands", [])
+        ) or "- Inspect the repository and choose a safe test command."
+        system_message = host_system_msg.format(
+            setup_commands=setup_commands,
+            recommended_test_commands=recommended_test_commands,
+        )
+    else:
+        system_message = system_msg.format(
+            base_image=state["base_image"], setup_commands=setup_commands,
+        )
+
     messages = [
-        SystemMessage(
-            system_msg.format(
-                base_image=state["base_image"], setup_commands=setup_commands,
-            )
-        ),
+        SystemMessage(system_message),
         HumanMessage(
             ReAct_prompt.format(
                 tools=VerifyAction.__doc__,
@@ -186,6 +232,12 @@ def verify(state: AgentState, max_steps: int) -> dict:
         logger.info(response.pretty_repr())
         messages.append(response)
         action = parse_verify_action(response.content)
+        if not action:
+            observation = observation_for_verify_action(action, session)
+            message = HumanMessage(f"Observation:\n{observation.content}")
+            logger.info(message.pretty_repr())
+            messages.append(message)
+            continue
         if action.action == "command":
             commands.append(action.args)
         observation = observation_for_verify_action(action, session)

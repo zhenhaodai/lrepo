@@ -28,6 +28,53 @@ The final objective is to successfully run the tests of the project.
 {language_instructions}
 """
 
+host_system_msg = """You are a developer. Your task is to install dependencies and set up an environment that is able to run the tests of the project.
+
+You are running in RepoLaunch HostRuntime, not Docker.
+
+- You interact with a Bash subprocess on the host machine.
+- Project files are already present in the current working directory.
+- No need to clone the project again.
+- There is no Docker image, no container, and no docker commit.
+- The runtime provides a per-instance workspace, HOME, TMPDIR and dependency caches.
+
+Hard constraints:
+- Do not use sudo.
+- Do not use apt, apt-get, yum, dnf, brew, pacman, apk or system package installation commands.
+- Do not modify /usr, /etc, /opt, /var, or the real user home.
+- Do not use curl | bash or wget | bash installers.
+- Do not start long-running background services.
+- Keep dependencies inside the workspace or per-instance cache.
+- If the project needs Docker Compose, databases, Redis, Kafka, browser E2E, CUDA/GPU, or missing system libraries, report the limitation instead of forcing system changes.
+
+Runtime environment:
+- HOME is an isolated per-instance directory.
+- TMPDIR is an isolated per-instance directory.
+- Python uv uses an isolated cache and .venv.
+- Python packages use the configured JD PyPI mirror.
+- npm/pnpm/yarn use isolated caches.
+- Node dependency installation must use --ignore-scripts in HostRuntime.
+- Maven uses $RUN_ROOT/cache/m2.
+- Gradle uses $GRADLE_USER_HOME.
+
+Language/backend hints:
+{language_instructions}
+"""
+
+host_setup_tools = """
+Command: run a bash command, reply with following format. The command must not require sudo/admin privilege or interactive input:
+    <command>bash command</command>
+    e.g. view project files: <command>ls</command>
+    e.g. inspect package metadata: <command>cat pyproject.toml</command>
+    e.g. Python setup: <command>uv sync --group test</command>
+    e.g. Node setup: <command>npm install --ignore-scripts</command>
+    e.g. Java setup: <command>mvn -Dmaven.repo.local=$RUN_ROOT/cache/m2 -DskipTests test-compile</command>
+Search: search the web if you need information, generate query and reply with following format:
+    <search>the search query</search>
+Stop: stop the setup loop once you think the setup is complete, reply with following format:
+    <stop></stop>
+"""
+
 # Omit the following requirement for now:
 #   -> You are not allowed to edit code files in the project.
 
@@ -133,9 +180,10 @@ def observation_for_setup_action(
         SetupObservation: Result of action execution
     """
     if not action or not action.action:
+        tools = host_setup_tools if state.get("runtime_backend") == "host" else SetupAction.prompt[state["platform"]]
         content = f"""\
 Please using following format after `Action: ` to make a valid action choice:
-{SetupAction.prompt[state['platform']]}
+{tools}
 """
         return SetupObservation(content=content, is_stop=False)
     if action.action == "command":
@@ -143,6 +191,12 @@ Please using following format after `Action: ` to make a valid action choice:
         result = session.send_command(action.args)
         return SetupObservation(content=result.to_observation(), is_stop=False, exit_code=result.metadata.exit_code)
     if action.action == "search":
+        if state["search_tool"] is None:
+            return SetupObservation(
+                content="Search is unavailable because TAVILY_API_KEY is not configured. Continue by inspecting repository files and running safe commands.",
+                is_stop=False,
+                exit_code=1,
+            )
         result = state["search_tool"].invoke(action.args)
         return SetupObservation(content=json.dumps(result), is_stop=False, exit_code=0)
     if action.action == "stop":
@@ -235,10 +289,33 @@ def setup(state: AgentState, max_steps: int) -> dict:
 
     logger.info(f"setup state: {state.get('success', 'false')}, {state['trials']}, {state['exception']} ... ")
     
-    # Get language-specific instructions
     language = state["language"]
-    language_handler = get_language_handler(language)
-    language_instructions = language_handler.get_setup_instructions(state["base_image"], platform=state["platform"])
+    if state.get("runtime_backend") == "host":
+        recommended_setup = "\n".join(f"- {cmd}" for cmd in state.get("recommended_setup_commands", [])) or "- Inspect the repository and choose safe host-local setup commands."
+        recommended_test = "\n".join(f"- {cmd}" for cmd in state.get("recommended_test_commands", [])) or "- Inspect the repository and choose safe test commands."
+        host_notes = "\n".join(f"- {note}" for note in state.get("host_setup_notes", [])) or "- No additional HostRuntime notes."
+        language_instructions = f"""Detected backend: {state.get("language_backend") or language}
+
+Recommended setup commands from the language backend:
+{recommended_setup}
+
+Recommended test commands for later verification:
+{recommended_test}
+
+HostRuntime-specific notes:
+{host_notes}
+
+Prefer these commands when they fit the repository, but you may inspect files and adjust them based on real project metadata."""
+        system_message = host_system_msg.format(language_instructions=language_instructions)
+        tools_prompt = host_setup_tools
+    else:
+        language_handler = get_language_handler(language)
+        language_instructions = language_handler.get_setup_instructions(state["base_image"], platform=state["platform"])
+        system_message = system_msg.format(
+            base_image=state["base_image"],
+            language_instructions=language_instructions,
+        )
+        tools_prompt = SetupAction.prompt[state["platform"]]
     hints = "\n\n"
     action_hints = state["instance"].get("hints", "")
     action_hints = f"\nAdditional hints from user that may help you set up / test the repo: <check>{action_hints}</check>.\n" if action_hints else ""
@@ -256,13 +333,10 @@ def setup(state: AgentState, max_steps: int) -> dict:
 
     logger.info("-" * 10 + "Start setup conversation" + "-" * 10)
     messages = [
-        SystemMessage(system_msg.format(
-            base_image=state["base_image"],
-            language_instructions=language_instructions
-        )),
+        SystemMessage(system_message),
         HumanMessage(
             ReAct_prompt.format(
-                tools=SetupAction.prompt[state["platform"]],
+                tools=tools_prompt,
                 project_structure=repo_structure,
                 docs=state["docs"],
             ) + hints

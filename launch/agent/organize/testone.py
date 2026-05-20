@@ -188,6 +188,11 @@ If you think it is impossible to run each testcase separately, give up by output
 """
             return SetupObservation(content=result, is_stop=False)
         if action.action == "search":
+            if state["search_tool"] is None:
+                return SetupObservation(
+                    content="Search is unavailable because TAVILY_API_KEY is not configured. Continue by inspecting repository files and running safe commands.",
+                    is_stop=False,
+                )
             result = state["search_tool"].invoke(action.args)
             return SetupObservation(content=json.dumps(result), is_stop=False)
         if action.action == "submit":
@@ -212,6 +217,17 @@ If you think it is impossible to run each testcase separately, give up by output
     if state["platform"] == "windows":
         platform_hints = f"\n\nNote: This is a windows server image. Use windows powershell command.\n"
     hints += platform_hints
+    if state.get("runtime_backend") == "host":
+        hints += """
+
+HostRuntime constraints:
+- You are not inside Docker and the repository is in the current working directory, not /testbed.
+- Dependencies are already available inside per-instance workspace/home/cache directories.
+- Do not use sudo or system package managers such as apt, yum, dnf, brew, pacman, or apk.
+- Do not use curl | bash or wget | bash installers.
+- Generate per-test commands that are relative to the current working directory.
+- If a framework cannot run individual tests reliably, submit failure honestly for this optional per-test step.
+"""
         
     trucated_test_status = json.dumps(state["test_status"], indent = True)
     if len(trucated_test_status) > TESTCASE_TRUNCATE_LENGTH:

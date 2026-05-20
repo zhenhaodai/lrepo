@@ -380,6 +380,11 @@ If successful, please submit.
 """
             return SetupObservation(content=content, is_stop=False)
         if action.action == "search":
+            if state["search_tool"] is None:
+                return SetupObservation(
+                    content="Search is unavailable because TAVILY_API_KEY is not configured. Continue by inspecting repository files and running safe commands.",
+                    is_stop=False,
+                )
             result = state["search_tool"].invoke(action.args)
             return SetupObservation(content=json.dumps(result), is_stop=False)
         if action.action == "submit":
@@ -423,6 +428,18 @@ If successful, please submit.
     if state["platform"] == "windows":
         platform_hints = f"\n\nNote: This is a windows server image. Use windows powershell command.\n"
     hints += platform_hints
+    if state.get("runtime_backend") == "host":
+        hints += """
+
+HostRuntime constraints:
+- You are not inside Docker and the repository is in the current working directory, not /testbed.
+- Dependencies were installed under per-instance workspace/home/cache directories.
+- Do not use sudo or system package managers such as apt, yum, dnf, brew, pacman, or apk.
+- Do not use curl | bash or wget | bash installers.
+- Keep Python work inside uv/.venv, Node work inside node_modules/cache, Maven work inside $RUN_ROOT/cache/m2, and Gradle work inside $GRADLE_USER_HOME.
+- If you must install Node dependencies again, include --ignore-scripts.
+- Prefer structured test reports, but keep commands host-safe and relative to the current working directory.
+"""
     
     language = state["language"]
     language_handler = get_language_handler(language)

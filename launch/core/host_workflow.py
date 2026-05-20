@@ -13,33 +13,35 @@ from launch.agent.organize.testall import organize_test_cmd
 from launch.agent.organize.testone import organize_unit_test
 from launch.agent.setup.host_nodes import (
     create_host_snapshot,
-    run_recommended_setup,
-    run_recommended_tests,
     start_host_session,
 )
 from launch.agent.setup.save import save_setup_result
+from launch.agent.setup.setup import setup
+from launch.agent.setup.verify import verify
 from launch.agent.state import AgentState
 
 
-def define_host_setup_workflow():
+def define_host_setup_workflow(max_trials: int = 3, max_steps_setup: int = 20, max_steps_verify: int = 20):
     graph = StateGraph(AgentState)
     graph.add_node("start_host_session", start_host_session)
-    graph.add_node("setup", run_recommended_setup)
-    graph.add_node("verify", run_recommended_tests)
+    graph.add_node("setup", partial(setup, max_steps=max_steps_setup))
+    graph.add_node("verify", partial(verify, max_steps=max_steps_verify))
     graph.add_node("snapshot", create_host_snapshot)
     graph.add_node("save_result", save_setup_result)
 
     graph.add_edge(START, "start_host_session")
     graph.add_edge("start_host_session", "setup")
-    graph.add_conditional_edges(
-        "setup",
-        lambda state: "verify" if state.get("success") and not state.get("exception") else "save_result",
-        {"verify": "verify", "save_result": "save_result"},
-    )
+    graph.add_edge("setup", "verify")
     graph.add_conditional_edges(
         "verify",
-        lambda state: "snapshot" if state.get("success") else "save_result",
-        {"snapshot": "snapshot", "save_result": "save_result"},
+        lambda state: (
+            "snapshot"
+            if state.get("success", False)
+            else "save_result"
+            if state.get("trials") == max_trials or state.get("exception", False)
+            else "setup"
+        ),
+        {"snapshot": "snapshot", "save_result": "save_result", "setup": "setup"},
     )
     graph.add_edge("snapshot", "save_result")
     graph.add_edge("save_result", END)

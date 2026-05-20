@@ -64,9 +64,11 @@ class NodeBackend(LanguageBackend):
     def env(self, ctx: RunContext) -> dict[str, str]:
         return {
             "npm_config_cache": str(ctx.cache / "npm"),
+            "npm_config_prefix": str(ctx.cache / "npm-global"),
             "PNPM_HOME": str(ctx.cache / "pnpm"),
             "YARN_CACHE_FOLDER": str(ctx.cache / "yarn"),
-            "PATH": f"{ctx.cache / 'pnpm'}:",
+            "COREPACK_ENABLE_DOWNLOAD_PROMPT": "0",
+            "PATH": f"{ctx.cache / 'npm-global' / 'bin'}:{ctx.cache / 'pnpm'}:",
         }
 
     def setup_commands(self, workspace: Path) -> list[str]:
@@ -81,7 +83,8 @@ class NodeBackend(LanguageBackend):
         ]
         if (workspace / "pnpm-lock.yaml").exists():
             return bootstrap + [
-                "corepack enable || true",
+                "npm install -g pnpm --ignore-scripts",
+                "pnpm config set registry https://registry.npmmirror.com",
                 "pnpm install --frozen-lockfile --ignore-scripts",
             ]
         if (workspace / "yarn.lock").exists():

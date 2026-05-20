@@ -21,7 +21,11 @@ def setup(instance: dict, workspace: WorkSpace):
         AgentState: Final state after workflow completion
     """
     if workspace.runtime_backend == "host":
-        workflow = define_host_setup_workflow()
+        workflow = define_host_setup_workflow(
+            max_trials=workspace.max_trials,
+            max_steps_setup=workspace.max_steps_setup,
+            max_steps_verify=workspace.max_steps_verify,
+        )
     else:
         workflow = define_setup_workflow(
             max_trials = workspace.max_trials, 

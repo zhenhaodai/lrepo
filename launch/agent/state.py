@@ -87,6 +87,7 @@ class AgentState(State):
     host_context: dict[str, Any] | None
     recommended_setup_commands: list[str]
     recommended_test_commands: list[str]
+    host_setup_notes: list[str]
     snapshot_path: str | None
     issue: str | None
     setup_observation: str | None
@@ -144,11 +145,7 @@ class AgentState(State):
             language=language,
             logger=logger,
             messages=[],
-            search_tool=(
-                None
-                if llm is None
-                else TavilySearchResults(max_results=max_search_results)
-            ),
+            search_tool=make_search_tool(llm, max_search_results),
             setup_messages=[],
             verify_messages=[],
             preparation_commands=[],
@@ -188,10 +185,17 @@ class AgentState(State):
             host_context=None,
             recommended_setup_commands=[],
             recommended_test_commands=[],
+            host_setup_notes=[],
             snapshot_path=None,
             issue=None,
             setup_observation=None,
         )
+
+
+def make_search_tool(llm: LLMProvider | None, max_search_results: int):
+    if llm is None or not os.environ.get("TAVILY_API_KEY"):
+        return None
+    return TavilySearchResults(max_results=max_search_results)
 
 
 def auto_catch(func: Callable[..., dict]) -> Callable[..., dict]:

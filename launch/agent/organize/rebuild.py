@@ -57,6 +57,35 @@ Submit your minimal re-install and re-build commands in a single line using <sub
 The system will automatically test them and provide feedback if they fail.
 You must complete this in {steps} steps."""
 
+host_system_msg = """You are a developer. You have already set up all dependencies and successfully built the repository in the current folder.
+Now, for project maintenance, you must organize the minimal commands required to re-install only modified packages and re-build the project after edits to source code or package lists.
+
+Environment details:
+- You are running in RepoLaunch HostRuntime, not Docker.
+- The source code is already present in the current working directory.
+- Dependencies have been installed inside per-instance workspace/home/cache directories.
+- The complete command history of setup and verification is available as {commands}.
+
+Hard constraints:
+- Do not use sudo or system package managers such as apt, yum, dnf, brew, pacman, or apk.
+- Do not modify /usr, /etc, /opt, /var, or the real user home.
+- Do not use curl | bash or wget | bash installers.
+- Keep Python dependencies in .venv / uv cache, Node dependencies in node_modules / npm cache, Maven dependencies in $RUN_ROOT/cache/m2, and Gradle dependencies in $GRADLE_USER_HOME.
+- Node dependency install commands must include --ignore-scripts.
+
+Your workflow process:
+1. You may execute commands in HostRuntime multiple times to inspect files and verify rebuild commands.
+2. Do not include test case execution commands here; test organization happens later.
+3. When you have found minimal rebuild commands, submit them using <submit>...</submit>.
+4. The system will automatically execute and verify the submitted commands.
+
+Final objective:
+Find the minimal set of host-safe commands required to re-install modified dependencies and re-build the project efficiently.
+
+Output requirements:
+Submit commands in one line using <submit>. Use an empty submission if no rebuild command is needed.
+You must complete this in {steps} steps."""
+
 # Omit the following requirement for now:
 #   -> You are not allowed to edit code files in the project.
 
@@ -140,6 +169,11 @@ Please using following format after `Action: ` to make a valid action choice:
         result = session.send_command(action.args)
         return SetupObservation(content=result.to_observation(), is_stop=False)
     if action.action == "search":
+        if state["search_tool"] is None:
+            return SetupObservation(
+                content="Search is unavailable because TAVILY_API_KEY is not configured. Continue by inspecting repository files and running safe commands.",
+                is_stop=False,
+            )
         result = state["search_tool"].invoke(action.args)
         return SetupObservation(content=json.dumps(result), is_stop=False)
     if action.action == "submit":
@@ -271,8 +305,9 @@ def organize_setup(state: AgentState, max_steps: int) -> dict:
     hints += platform_hints
 
     logger.info("-" * 10 + "Start rebuild conversation" + "-" * 10)
+    system_template = host_system_msg if state.get("runtime_backend") == "host" else system_msg
     messages = [
-        SystemMessage(system_msg.format(
+        SystemMessage(system_template.format(
             commands=history_cmds,
             steps=max_steps,
         )),
@@ -365,4 +400,3 @@ def organize_setup(state: AgentState, max_steps: int) -> dict:
         "setup_commands": [answer] if answer else [],
         "success": (answer is not None)
     }
-

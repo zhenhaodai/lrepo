@@ -1,8 +1,6 @@
 from pathlib import Path
 
-import pytest
-
-from launch.core.platforms.host import HostRuntime, UnsafeCommandError
+from launch.core.platforms.host import HostRuntime
 
 
 def make_instance(tmp_path: Path) -> dict:
@@ -37,8 +35,9 @@ def test_host_runtime_rejects_unsafe_command(tmp_path):
         host_root=tmp_path / "runs",
     )
 
-    with pytest.raises(UnsafeCommandError):
-        runtime.run("sudo apt install -y cmake")
+    result = runtime.run("sudo apt install -y cmake")
+    assert result.exit_code == 126
+    assert "host-runtime safety policy" in result.output
 
 
 def test_host_runtime_snapshot_restore(tmp_path):

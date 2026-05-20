@@ -6,6 +6,7 @@ import pprint
 from launch.agent.state import AgentState
 from launch.utilities.workspace import WorkSpace
 from launch.core.workflow import define_setup_workflow, define_organize_workflow
+from launch.core.host_workflow import define_host_organize_workflow, define_host_setup_workflow
 
 
 def setup(instance: dict, workspace: WorkSpace):
@@ -19,11 +20,14 @@ def setup(instance: dict, workspace: WorkSpace):
     Returns:
         AgentState: Final state after workflow completion
     """
-    workflow = define_setup_workflow(
-        max_trials = workspace.max_trials, 
-        max_steps_setup = workspace.max_steps_setup, 
-        max_steps_verify = workspace.max_steps_verify
-    )
+    if workspace.runtime_backend == "host":
+        workflow = define_host_setup_workflow()
+    else:
+        workflow = define_setup_workflow(
+            max_trials = workspace.max_trials, 
+            max_steps_setup = workspace.max_steps_setup, 
+            max_steps_verify = workspace.max_steps_verify
+        )
     logger = workspace.logger
     initial_state = AgentState.create(
         instance=instance,
@@ -37,6 +41,9 @@ def setup(instance: dict, workspace: WorkSpace):
         date=instance.get("created_at", None),
         platform=workspace.platform,
         command_timeout=workspace.timeout,
+        runtime_backend=workspace.runtime_backend,
+        host_root=workspace.host_root,
+        max_output_bytes=workspace.max_output_bytes,
     )
 
     final_state = initial_state
@@ -64,9 +71,14 @@ def organize(instance: dict, workspace: WorkSpace):
     Returns:
         AgentState: Final state after workflow completion
     """
-    workflow = define_organize_workflow(
-        max_steps = workspace.max_steps_organize
-    )
+    if workspace.runtime_backend == "host":
+        workflow = define_host_organize_workflow(
+            max_steps = workspace.max_steps_organize
+        )
+    else:
+        workflow = define_organize_workflow(
+            max_steps = workspace.max_steps_organize
+        )
     logger = workspace.logger
     initial_state = AgentState.create(
         instance=instance,
@@ -80,6 +92,9 @@ def organize(instance: dict, workspace: WorkSpace):
         date=instance.get("created_at", None),
         platform=workspace.platform,
         command_timeout=workspace.timeout,
+        runtime_backend=workspace.runtime_backend,
+        host_root=workspace.host_root,
+        max_output_bytes=workspace.max_output_bytes,
     )
 
     final_state = initial_state

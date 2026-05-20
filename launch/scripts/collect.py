@@ -45,6 +45,11 @@ def main(
             "print_cmds": result.get("print_commands", []),
             "log_parser": result.get("log_parser", "pytest"),
             "docker_image": result.get("docker_image", f"karinali20011210/migbench:{instance["instance_id"]}_{platform}"),
+            "runtime_backend": result.get("runtime_backend", "docker"),
+            "language_backend": result.get("language_backend"),
+            "snapshot_path": result.get("snapshot_path"),
+            "run_root": result.get("run_root"),
+            "env_manifest": result.get("env_manifest", {}),
         }
         if result.get("rebuild_commands", ""):
             swe_instance["rebuild_cmds"] = result["rebuild_commands"]

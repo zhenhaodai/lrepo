@@ -4,6 +4,7 @@ import shutil
 import time
 from launch.agent.state import AgentState, auto_catch
 from launch.utilities.language_handlers import get_language_handler
+from launch.utilities.failure_classification import classify_failure
 
 #@auto_catch
 def save_setup_result(state: AgentState) -> dict:
@@ -38,45 +39,60 @@ def save_setup_result(state: AgentState) -> dict:
 
     if state["exception"]:
         logger.error(f"!!! Exception: {state['exception']}")
+    failure_reason = None
+    if exception and exception != "Launch failed":
+        failure_reason = classify_failure(exception)
+    elif not state.get("success", False):
+        failure_reason = classify_failure(state.get("issue") or state.get("test_output"))
 
     session = state["session"]
 
-    # Clean up language-specific resources
-    language = state["language"]
-    language_handler = get_language_handler(language)
-    server = state["pypiserver"]  # Keep name for backward compatibility
-    
-    try:
-        language_handler.cleanup_environment(session, server)
-    except Exception as e:
-        logger.warning(f"Failed to cleanup language environment: {e}")
+    runtime_backend = state.get("runtime_backend", "docker")
+
+    if runtime_backend != "host":
+        # Clean up language-specific resources
+        language = state["language"]
+        language_handler = get_language_handler(language)
+        server = state["pypiserver"]  # Keep name for backward compatibility
+
+        try:
+            language_handler.cleanup_environment(session, server)
+        except Exception as e:
+            logger.warning(f"Failed to cleanup language environment: {e}")
 
     if state.get("success", False):
-        logger.info("Setup completed successfully, now commit into swebench image.")
+        if runtime_backend == "host":
+            if not state.get("snapshot_path") and session is not None:
+                state["snapshot_path"] = str(session.snapshot())
+            logger.info(f"Host setup completed successfully: {state.get('snapshot_path')}")
+            state["docker_image"] = None
+        else:
+            logger.info("Setup completed successfully, now commit into swebench image.")
 
-        key = state["image_prefix"]
-        tag = f"{instance_id}_{state["platform"]}"
-        try:
-            session.commit(image_name=key, tag=tag, push=False)
-            logger.info(f"Image {key}:{tag} committed successfully.")
-            state["docker_image"] = f"{key}:{tag}"
-        except Exception as e:
-            import traceback
-            err_msg = f"{traceback.format_exc()}\nFailed to commit image: {e}.\n"
-            print(err_msg, flush=True)
-            logger.error(err_msg)
-            state["success"] = False
-            state["exception"] = err_msg
-            exception = err_msg
+            key = state["image_prefix"]
+            tag = f"{instance_id}_{state["platform"]}"
+            try:
+                session.commit(image_name=key, tag=tag, push=False)
+                logger.info(f"Image {key}:{tag} committed successfully.")
+                state["docker_image"] = f"{key}:{tag}"
+            except Exception as e:
+                import traceback
+                err_msg = f"{traceback.format_exc()}\nFailed to commit image: {e}.\n"
+                print(err_msg, flush=True)
+                logger.error(err_msg)
+                state["success"] = False
+                state["exception"] = err_msg
+                exception = err_msg
             
 
     # in case unexpected error escapes previous clean-up
     if os.path.exists(state["repo_root"]):
         shutil.rmtree(state["repo_root"], ignore_errors=True)
-    try:
-        session.cleanup()
-    except Exception as e:
-        logger.error(f"Failed to cleanup session: {e}")
+    if session is not None:
+        try:
+            session.cleanup()
+        except Exception as e:
+            logger.error(f"Failed to cleanup session: {e}")
 
     docker_image_layers = {
         "base_image": state["base_image"],
@@ -86,10 +102,22 @@ def save_setup_result(state: AgentState) -> dict:
             state["preparation_commands"] + state["setup_commands"] + state["test_commands"]
         ]
     }
+    env_manifest = {}
+    if runtime_backend == "host" and state.get("host_context"):
+        env_manifest = {
+            **state["host_context"],
+            "runtime_backend": "host",
+            "language_backend": state.get("language_backend"),
+        }
     
     result = json.dumps(
             {
                 "instance_id": instance_id,
+                "runtime_backend": runtime_backend,
+                "language_backend": state.get("language_backend"),
+                "snapshot_path": state.get("snapshot_path"),
+                "run_root": (state.get("host_context") or {}).get("run_root"),
+                "env_manifest": env_manifest,
                 "docker_image": state.get("docker_image", None),
                 "docker_image_layers": docker_image_layers,
                 "setup_commands": state["setup_commands"],
@@ -97,6 +125,7 @@ def save_setup_result(state: AgentState) -> dict:
                 "duration": duration,
                 "completed": state.get("success", False),
                 "exception": exception,
+                "failure_reason": failure_reason,
                 "repo_structure": state["repo_structure"],
                 "docs": state["docs"],
             },

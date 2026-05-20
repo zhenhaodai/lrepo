@@ -35,7 +35,7 @@ class WorkSpace:
     instance_path: Path  # TODO what is this for?
     result_path: Path
     logger: logging.Logger
-    llm: LLMProvider
+    llm: LLMProvider | None
     llm_log_folder: Path
     repo_structure: str
     date: str = None
@@ -47,6 +47,9 @@ class WorkSpace:
     max_steps_organize: int = 20
     timeout: int = 30
     image_prefix: str = "repolaunch/dev"
+    runtime_backend: str = "docker"
+    host_root: str = ".repolaunch-host"
+    max_output_bytes: int = 1_000_000
     
     def cleanup(self) -> None:
         """Clean up workspace resources."""
@@ -63,11 +66,37 @@ def prepare_repo(instance: dict, repo_root: Path) -> Path:
         instance (dict): The instance containing repository information.
         repo_root (Path): The root directory where the repository will be cloned.
     """
-    url = f'https://github.com/{instance["repo"]}'
     base_commit = instance["base_commit"]
 
     if repo_root.exists():
         return repo_root
+
+    local_path = instance.get("local_path")
+    if local_path:
+        source = Path(local_path).expanduser().resolve()
+        subprocess.run(
+            ["git", "clone", "--no-hardlinks", str(source), str(repo_root)],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        subprocess.run(
+            ["git", "reset", "--hard", base_commit],
+            cwd=str(repo_root),
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        subprocess.run(
+            ["git", "clean", "-ffd"],
+            cwd=str(repo_root),
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        return repo_root
+
+    url = f'https://github.com/{instance["repo"]}'
 
     # Clone repo using subprocess
     subprocess.run(
@@ -138,10 +167,12 @@ def prepare_workspace(
     instance_path = instance_folder / "instance.json"
     llm_log_folder = instance_folder / "llm"
     llm_log_folder.mkdir(parents=True, exist_ok=True)
-    llm = LLMProvider(
-        log_folder=llm_log_folder,
-        **config.model_config,
-    )
+    llm = None
+    if config.runtime_backend != "host" or config.mode.get("organize", False):
+        llm = LLMProvider(
+            log_folder=llm_log_folder,
+            **config.model_config,
+        )
     with open(instance_path, "w") as f:
         json.dump(instance, f, indent=2)
     
@@ -190,7 +221,10 @@ def prepare_workspace(
         max_steps_setup=config.max_steps_setup,
         max_steps_verify=config.max_steps_verify,
         max_steps_organize=config.max_steps_organize,
-        timeout=config.timeout
+        timeout=config.timeout,
+        runtime_backend=config.runtime_backend,
+        host_root=config.host_root,
+        max_output_bytes=config.max_output_bytes,
     )
 
 

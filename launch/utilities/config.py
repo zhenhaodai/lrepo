@@ -38,6 +38,9 @@ class Config:
     max_steps_organize: int = 20
     timeout: int = 30
     image_prefix: str = "repolaunch/dev"
+    runtime_backend: str = "docker"
+    host_root: str = ".repolaunch-host"
+    max_output_bytes: int = 1_000_000
 
 
 def load_config(config_path: str) -> Config:
@@ -75,6 +78,9 @@ def load_config(config_path: str) -> Config:
         max_steps_organize=config_data.get("max_steps_organize", 20),
         timeout=config_data.get("cmd_timeout", 30), # timeout of a single command, in minute
         image_prefix=config_data.get("image_prefix", "repolaunch/dev"),
+        runtime_backend=config_data.get("runtime_backend", "docker"),
+        host_root=config_data.get("host_root", ".repolaunch-host"),
+        max_output_bytes=config_data.get("max_output_bytes", 1_000_000),
         mode=config_data.get(
             "mode", 
             {

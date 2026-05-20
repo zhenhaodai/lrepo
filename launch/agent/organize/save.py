@@ -4,6 +4,7 @@ import shutil
 import time
 from launch.agent.state import AgentState, auto_catch
 from launch.utilities.language_handlers import get_language_handler
+from launch.utilities.failure_classification import classify_failure
 
 #@auto_catch
 def save_organize_result(state: AgentState) -> dict:
@@ -39,44 +40,57 @@ def save_organize_result(state: AgentState) -> dict:
 
     if state["exception"]:
         logger.error(f"!!! Exception: {state['exception']}")
+    failure_reason = None
+    if exception and exception != "Organize failed":
+        failure_reason = classify_failure(exception)
+    elif not state.get("success", False):
+        failure_reason = classify_failure(state.get("test_output"))
 
     session = state["session"]
+    runtime_backend = state.get("runtime_backend", "docker")
 
-    # Clean up language-specific resources
-    language = state["language"]
-    language_handler = get_language_handler(language)
-    server = state["pypiserver"]  # Keep name for backward compatibility
-    
-    try:
-        language_handler.cleanup_environment(session, server)
-    except Exception as e:
-        logger.warning(f"Failed to cleanup language environment: {e}")
+    if runtime_backend != "host":
+        # Clean up language-specific resources
+        language = state["language"]
+        language_handler = get_language_handler(language)
+        server = state["pypiserver"]  # Keep name for backward compatibility
+
+        try:
+            language_handler.cleanup_environment(session, server)
+        except Exception as e:
+            logger.warning(f"Failed to cleanup language environment: {e}")
 
     if state.get("success", False):
-        logger.info("Setup completed successfully, now commit into swebench image.")
+        if runtime_backend == "host":
+            state["snapshot_path"] = str(session.snapshot())
+            state["docker_image"] = None
+            logger.info(f"Host organize snapshot created: {state['snapshot_path']}")
+        else:
+            logger.info("Setup completed successfully, now commit into swebench image.")
 
-        key = state["image_prefix"]
-        tag = f"{instance_id}_{state["platform"]}"
-        try:
-            session.commit(image_name=key, tag=tag, push=False)
-            logger.info(f"Image {key}:{tag} committed successfully.")
-            state["docker_image"] = f"{key}:{tag}"
-        except Exception as e:
-            import traceback
-            err_msg = f"{traceback.format_exc()}\nFailed to commit image: {e}.\n"
-            print(err_msg, flush=True)
-            logger.error(err_msg)
-            state["success"] = False
-            state["exception"] = err_msg
-            exception = err_msg
+            key = state["image_prefix"]
+            tag = f"{instance_id}_{state["platform"]}"
+            try:
+                session.commit(image_name=key, tag=tag, push=False)
+                logger.info(f"Image {key}:{tag} committed successfully.")
+                state["docker_image"] = f"{key}:{tag}"
+            except Exception as e:
+                import traceback
+                err_msg = f"{traceback.format_exc()}\nFailed to commit image: {e}.\n"
+                print(err_msg, flush=True)
+                logger.error(err_msg)
+                state["success"] = False
+                state["exception"] = err_msg
+                exception = err_msg
 
     # in case unexpected error escapes previous clean-up
     if os.path.exists(state["repo_root"]):
         shutil.rmtree(state["repo_root"], ignore_errors=True)
-    try:
-        session.cleanup()
-    except Exception as e:
-        logger.error(f"Failed to cleanup session: {e}")
+    if session is not None:
+        try:
+            session.cleanup()
+        except Exception as e:
+            logger.error(f"Failed to cleanup session: {e}")
 
     if os.path.exists(path):
         with open(path) as f:
@@ -103,6 +117,10 @@ def save_organize_result(state: AgentState) -> dict:
             {
                 **history,
                 "instance_id": instance_id,
+                "runtime_backend": runtime_backend,
+                "snapshot_path": state.get("snapshot_path", history.get("snapshot_path")),
+                "run_root": (state.get("host_context") or {}).get("run_root", history.get("run_root")),
+                "env_manifest": history.get("env_manifest", {}),
                 "docker_image": state.get("docker_image", state["instance"].get("docker_image", "")),
                 "docker_image_layers": docker_image_layers,
                 "rebuild_commands": state.get("setup_commands", []),
@@ -115,6 +133,7 @@ def save_organize_result(state: AgentState) -> dict:
                 "organize_duration": duration,
                 "organize_completed": state.get("success", False),
                 "exception": exception,
+                "failure_reason": failure_reason,
                 "repo_structure": state["repo_structure"],
                 "docs": state["docs"],
             },

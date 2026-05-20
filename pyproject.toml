@@ -35,10 +35,15 @@ launch = "launch.run:main"
 requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
-[tool.setuptools]
-packages = ["launch"]
+[tool.setuptools.packages.find]
+include = ["launch*"]
 
 [tool.pytest.ini_options]
 markers = [
     "integration: exercises real Docker runtime workflows and may pull large images",
+]
+norecursedirs = [
+    "data",
+    ".repolaunch-host",
+    ".uv-cache",
 ]

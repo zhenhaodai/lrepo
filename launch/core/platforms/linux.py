@@ -17,6 +17,9 @@ from launch.core.platforms.base import (
 )
 
 import os, json
+import subprocess
+import tempfile
+from pathlib import Path
 from typing import Any, Optional
 import queue
 import threading
@@ -341,14 +344,47 @@ class LinuxRuntime(BaseRuntime):
         # We avoid copying due to performance issues
         # session.copy_dir_to_container(str(workspace), "/workspace")
 
-        url = f'https://github.com/{instance["repo"]}.git'
         base_commit = instance["base_commit"]
 
         git_install_cmd = "apt update && apt install -y git"
-        repo_clone_cmd = f"git config --global --add safe.directory /testbed; git init /testbed; cd /testbed; git remote add origin {url}; git fetch --depth 1 origin {base_commit}; git reset --hard {base_commit}"
-        session.preparation_commands.extend([git_install_cmd, repo_clone_cmd])
         session.send_command(git_install_cmd)
-        res: CommandResult = session.send_command(repo_clone_cmd)
+
+        local_path = instance.get("local_path")
+        if local_path:
+            source = Path(local_path).expanduser().resolve()
+            with tempfile.TemporaryDirectory(
+                prefix=f"repolaunch-{container_id}-",
+                dir=session.mnt_host,
+            ) as tmpdir:
+                tmp_repo = Path(tmpdir) / "repo"
+                subprocess.run(
+                    ["git", "clone", "--no-hardlinks", str(source), str(tmp_repo)],
+                    check=True,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                subprocess.run(
+                    ["git", "reset", "--hard", base_commit],
+                    cwd=str(tmp_repo),
+                    check=True,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                subprocess.run(
+                    ["git", "clean", "-ffd"],
+                    cwd=str(tmp_repo),
+                    check=True,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                session.copy_dir_to_container(str(tmp_repo), "/testbed")
+            repo_clone_cmd = f"copy local repository {source} at {base_commit} to /testbed"
+            res = session.send_command("git config --global --add safe.directory /testbed; git rev-parse HEAD")
+        else:
+            url = f'https://github.com/{instance["repo"]}.git'
+            repo_clone_cmd = f"git config --global --add safe.directory /testbed; git init /testbed; cd /testbed; git remote add origin {url}; git fetch --depth 1 origin {base_commit}; git reset --hard {base_commit}"
+            res: CommandResult = session.send_command(repo_clone_cmd)
+        session.preparation_commands.extend([git_install_cmd, repo_clone_cmd])
         session.send_command("ls")
         
         if int(res.metadata.exit_code) != 0:

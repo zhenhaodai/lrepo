@@ -40,13 +40,13 @@ class AgentState(State):
     a SWE-bench instance through environment setup and verification stages.
     """
     instance: dict[str, Any]
-    llm: LLMProvider
+    llm: LLMProvider | None
     language: LANGUAGE
     logger: Logger
     messages: Annotated[
         List[Union[HumanMessage, AIMessage, SystemMessage, ToolMessage]], add_messages
     ]
-    search_tool: TavilySearchResults
+    search_tool: TavilySearchResults | None
     setup_messages: Annotated[
         List[Union[HumanMessage, AIMessage, SystemMessage, ToolMessage]], add_messages
     ]
@@ -80,12 +80,22 @@ class AgentState(State):
     original_test_status: dict[str, str] | None
     result: str
     command_timeout: int # minute
+    runtime_backend: str
+    host_root: str
+    max_output_bytes: int
+    language_backend: str | None
+    host_context: dict[str, Any] | None
+    recommended_setup_commands: list[str]
+    recommended_test_commands: list[str]
+    snapshot_path: str | None
+    issue: str | None
+    setup_observation: str | None
 
     @classmethod
     def create(
         cls,
         instance: dict,
-        llm: LLMProvider,
+        llm: LLMProvider | None,
         logger: Logger,
         language: LANGUAGE,
         repo_root: str,
@@ -97,6 +107,9 @@ class AgentState(State):
         debug: bool = False,
         platform: str = "linux",
         command_timeout: int = 30,
+        runtime_backend: str = "docker",
+        host_root: str = ".repolaunch-host",
+        max_output_bytes: int = 1_000_000,
     ) -> Self:
         """
         Create a new AgentState instance with default values.
@@ -131,9 +144,14 @@ class AgentState(State):
             language=language,
             logger=logger,
             messages=[],
-            search_tool=TavilySearchResults(max_results=max_search_results),
+            search_tool=(
+                None
+                if llm is None
+                else TavilySearchResults(max_results=max_search_results)
+            ),
             setup_messages=[],
             verify_messages=[],
+            preparation_commands=[],
             setup_commands=[],
             test_commands=[],
             print_commands=[],
@@ -163,6 +181,16 @@ class AgentState(State):
             original_test_status=None,
             result="",
             command_timeout=command_timeout,
+            runtime_backend=runtime_backend,
+            host_root=host_root,
+            max_output_bytes=max_output_bytes,
+            language_backend=None,
+            host_context=None,
+            recommended_setup_commands=[],
+            recommended_test_commands=[],
+            snapshot_path=None,
+            issue=None,
+            setup_observation=None,
         )
 
 
